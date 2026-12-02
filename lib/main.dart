@@ -21,8 +21,8 @@ class MyFridgeApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         fontFamily: 'Inter',
-        scaffoldBackgroundColor: C.bgBottom,
-        colorScheme: ColorScheme.fromSeed(seedColor: C.navy, surface: C.bgTop),
+        scaffoldBackgroundColor: Palette.backgroundBottom,
+        colorScheme: ColorScheme.fromSeed(seedColor: Palette.navy, surface: Palette.backgroundTop),
       ),
       home: const FridgeScreen(),
     );

@@ -1,17 +1,20 @@
 import 'package:flutter/material.dart';
 
-import '../data/foods.dart';
 import '../design.dart';
-import '../widgets/basics.dart';
+import '../model/catalog.dart';
+import '../model/food.dart';
+import '../widgets/primitives.dart';
 import 'food_item.dart';
 
-/// The cabinet, feet, floor shadow and everything inside the fridge (shelves,
-/// foods, tags, crisper drawers, lamp and shading). The door is drawn on top
-/// separately.
+/// The cabinet, its feet and floor shadow, and everything inside: shelves,
+/// foods, tags, crisper drawers, the light and the shading. The door is drawn
+/// over it separately.
 class FridgeBody extends StatelessWidget {
   const FridgeBody({
     super.key,
-    required this.angle,
+    required this.lit,
+    required this.reachable,
+    required this.openness,
     required this.openDrawer,
     required this.hiddenFoodId,
     required this.artKeys,
@@ -19,18 +22,26 @@ class FridgeBody extends StatelessWidget {
     required this.onDrawer,
   });
 
-  final double angle;
+  /// Whether the light inside is on.
+  final bool lit;
+
+  /// Whether the food and drawers can be tapped (the door is fully open).
+  final bool reachable;
+
+  /// How far the door is open, 0..1; darkens the inside near the hinge.
+  final double openness;
+
   final DrawerSide? openDrawer;
+
+  /// The food currently in the sheet or in flight, drawn as an empty space.
   final String? hiddenFoodId;
+
+  /// Keys on each food's art, by food id, so the screen can measure it.
   final Map<String, GlobalKey> artKeys;
   final ValueChanged<Food> onFoodTap;
 
-  /// Pull a drawer out, or push it back in with null.
+  /// Pulls a drawer out, or pushes it back in when given null.
   final ValueChanged<DrawerSide?> onDrawer;
-
-  bool get _lit => angle > 5;
-  bool get _active => angle > 103;
-  double get _open => (angle / kOpenAngle).clamp(0.0, 1.0).toDouble();
 
   @override
   Widget build(BuildContext context) {
@@ -59,7 +70,12 @@ class FridgeBody extends StatelessWidget {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(24),
               gradient: const LinearGradient(
-                colors: [Color(0xFFE3E6EB), Color(0xFFF7F8FA), Color(0xFFF7F8FA), Color(0xFFDDE1E7)],
+                colors: [
+                  Color(0xFFE3E6EB),
+                  Color(0xFFF7F8FA),
+                  Color(0xFFF7F8FA),
+                  Color(0xFFDDE1E7),
+                ],
                 stops: [0, 0.18, 0.82, 1],
               ),
             ),
@@ -83,35 +99,27 @@ class FridgeBody extends StatelessWidget {
   }
 
   List<Widget> _inside() {
-    final shelf = foods.where((f) => f.drawer == null);
-    final closed = DrawerSide.values.where((s) => s != openDrawer);
+    final closedDrawers = DrawerSide.values.where((side) => side != openDrawer);
     return [
       const Positioned.fill(child: LayerImage('assets/img/interior.webp', fit: BoxFit.cover)),
-      for (final f in shelf)
-        FoodItem(
-          food: f,
-          active: _active,
-          hidden: hiddenFoodId == f.id,
-          artKey: artKeys[f.id]!,
-          onTap: () => onFoodTap(f),
-        ),
+      for (final food in shelfFoods) _foodItem(food, enabled: reachable),
+      // The shelves' front edges pass in front of the food.
       const Positioned.fill(
         child: IgnorePointer(child: LayerImage('assets/img/shelf-fronts.webp', fit: BoxFit.cover)),
       ),
-      for (final f in shelf) FoodTagChip(f.tag),
-      for (final s in DrawerSide.values) _cavity(s),
-      for (final s in closed) _drawer(s),
+      for (final food in shelfFoods) FoodTagChip(food.tag),
+      for (final side in DrawerSide.values) _cavity(side),
+      for (final side in closedDrawers) _drawer(side),
       if (openDrawer != null) ...[
-        // Tap anywhere else inside to push the drawer back.
+        // Tapping anywhere else inside pushes the drawer back. The open drawer
+        // comes after this so it sits on top.
         Positioned.fill(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => onDrawer(null),
-          ),
+          child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => onDrawer(null)),
         ),
         _drawer(openDrawer!),
       ],
-      // Lamp glow, ajar shadow and the dark shade the light switches off.
+      // The lamp's glow, the shadow of the door while it's ajar, and the
+      // darkness the light switches off.
       Positioned(
         left: 40,
         top: -30,
@@ -119,7 +127,7 @@ class FridgeBody extends StatelessWidget {
         height: 110,
         child: IgnorePointer(
           child: AnimatedOpacity(
-            opacity: _lit ? 1 : 0,
+            opacity: lit ? 1 : 0,
             duration: const Duration(milliseconds: 250),
             curve: Curves.ease,
             child: const EllipseGlow(color: Color.fromRGBO(255, 255, 255, 0.9)),
@@ -129,7 +137,7 @@ class FridgeBody extends StatelessWidget {
       Positioned.fill(
         child: IgnorePointer(
           child: Opacity(
-            opacity: 1 - _open,
+            opacity: 1 - openness,
             child: const DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -146,7 +154,7 @@ class FridgeBody extends StatelessWidget {
       Positioned.fill(
         child: IgnorePointer(
           child: AnimatedOpacity(
-            opacity: _lit ? 0 : 1,
+            opacity: lit ? 0 : 1,
             duration: const Duration(milliseconds: 200),
             curve: Curves.ease,
             child: const ColoredBox(color: Color.fromRGBO(20, 26, 41, 0.5)),
@@ -166,82 +174,91 @@ class FridgeBody extends StatelessWidget {
     ];
   }
 
-  double _slotLeft(DrawerSide s) => s == DrawerSide.left ? 2 : 130;
+  Widget _foodItem(Food food, {required bool enabled}) => FoodItem(
+    food: food,
+    enabled: enabled,
+    hidden: hiddenFoodId == food.id,
+    artKey: artKeys[food.id]!,
+    onTap: () => onFoodTap(food),
+  );
 
-  Widget _cavity(DrawerSide s) => Positioned(
-        left: _slotLeft(s),
-        top: kDrawerTop,
-        width: kDrawerW,
-        height: kDrawerH,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(4),
-            gradient: const LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0xFF5C6370), Color(0xFF8F96A3), Color(0xFFADB5BF)],
-              stops: [0, 0.6, 1],
-            ),
-          ),
+  double _slotLeft(DrawerSide side) => side == DrawerSide.left ? 2 : 130;
+
+  /// The dark recess a drawer slides out of.
+  Widget _cavity(DrawerSide side) => Positioned(
+    left: _slotLeft(side),
+    top: kDrawerTop,
+    width: kDrawerW,
+    height: kDrawerH,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(4),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF5C6370), Color(0xFF8F96A3), Color(0xFFADB5BF)],
+          stops: [0, 0.6, 1],
         ),
-      );
+      ),
+    ),
+  );
 
-  Widget _drawer(DrawerSide s) {
-    final food = foods.firstWhere((f) => f.drawer == s);
-    final out = openDrawer == s;
-    // The drawer's art is a window onto full-size layers of the inside
-    // (CSS background-size 210.08% 584.8%, background-position x% 92.94%).
-    final px = s == DrawerSide.left ? 0.0153 : 0.9856;
-    final layerRect = Rect.fromLTWH(
-      (kDrawerW - kInsideW) * px,
+  Widget _drawer(DrawerSide side) {
+    final food = foodInDrawer(side);
+    final out = openDrawer == side;
+    // The drawer's art is a window onto the full-size inside images, clipped
+    // to the drawer and aligned so it shows the drawer's own corner of them.
+    final windowX = side == DrawerSide.left ? 0.0153 : 0.9856;
+    final imageRect = Rect.fromLTWH(
+      (kDrawerW - kInsideW) * windowX,
       (kDrawerH - kInsideH) * 0.9294,
       kInsideW,
       kInsideH,
     );
-    Widget layer(String asset) => Positioned.fill(
-          child: IgnorePointer(
-            child: ClipRect(
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [Positioned.fromRect(rect: layerRect, child: LayerImage(asset))],
-              ),
-            ),
+    Widget window(String asset) => Positioned.fill(
+      child: IgnorePointer(
+        child: ClipRect(
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [Positioned.fromRect(rect: imageRect, child: LayerImage(asset))],
           ),
-        );
+        ),
+      ),
+    );
 
     return Positioned(
-      key: ValueKey(s),
-      left: _slotLeft(s),
+      key: ValueKey(side),
+      left: _slotLeft(side),
       top: kDrawerTop,
       width: kDrawerW,
       height: kDrawerH,
+      // Pulled out: forward and down, and a little larger as it nears you.
       child: TweenAnimationBuilder<double>(
         tween: Tween(end: out ? 1 : 0),
         duration: const Duration(milliseconds: 450),
         curve: Ease.out,
-        builder: (context, p, child) => Transform(
+        builder: (context, t, child) => Transform(
           alignment: Alignment.topCenter,
-          transform: Matrix4.translationValues(0, 22 * p, 0)..scaleByDouble(1 + 0.14 * p, 1 + 0.14 * p, 1, 1),
+          transform: Matrix4.translationValues(0, 22 * t, 0)
+            ..scaleByDouble(1 + 0.14 * t, 1 + 0.14 * t, 1, 1),
           child: child,
         ),
         child: Stack(
           clipBehavior: Clip.none,
           children: [
-            layer('assets/img/interior.webp'),
-            FoodItem(
-              food: food,
-              active: _active && out,
-              hidden: hiddenFoodId == food.id,
-              artKey: artKeys[food.id]!,
-              onTap: () => onFoodTap(food),
-            ),
-            layer('assets/img/drawer-front.webp'),
+            window('assets/img/interior.webp'),
+            _foodItem(food, enabled: reachable && out),
+            window('assets/img/drawer-front.webp'),
             FoodTagChip(food.tag),
-            if (_active && !out)
+            if (reachable && !out)
               Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => onDrawer(s),
+                child: Semantics(
+                  button: true,
+                  label: 'Pull out the ${side.name} drawer',
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => onDrawer(side),
+                  ),
                 ),
               ),
           ],

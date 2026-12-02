@@ -1,83 +1,85 @@
 import 'package:flutter/material.dart';
 
-import '../data/foods.dart';
 import '../design.dart';
-import '../widgets/basics.dart';
+import '../model/ageing.dart';
+import '../widgets/primitives.dart';
 
-/// One flight of a food between its shelf and the sheet.
+/// One trip of a food between its shelf and the sheet, in canvas coordinates.
 class Flight {
   const Flight({
-    required this.food,
     required this.from,
     required this.to,
-    required this.start,
-    required this.end,
-    required this.back,
+    required this.fromLayers,
+    required this.toLayers,
+    required this.returning,
   });
 
-  final Food food;
   final Rect from;
   final Rect to;
 
-  /// Stage layers shown at take-off; on the way back they fade to [end].
-  final List<StageLayer> start;
-  final List<StageLayer> end;
-  final bool back;
+  /// The food's stage images at take-off and on landing. They differ only on
+  /// the way back, when an aged-up food turns fresh again as it returns.
+  final List<StageLayer> fromLayers;
+  final List<StageLayer> toLayers;
+
+  /// Whether the food is going back to the fridge.
+  final bool returning;
 }
 
-/// The food in flight: a 600 ms arc (lifted 26 on the way out) between
-/// [Flight.from] and [Flight.to], positioned on the canvas.
+/// The food in flight: a 600 ms arc that lifts on the way out, through a
+/// midpoint reached 55% of the way along.
 class FoodFlyer extends StatefulWidget {
-  const FoodFlyer({super.key, required this.flight, required this.onEnd});
+  const FoodFlyer({super.key, required this.flight, required this.onLanded});
+
   final Flight flight;
-  final VoidCallback onEnd;
+  final VoidCallback onLanded;
 
   @override
   State<FoodFlyer> createState() => _FoodFlyerState();
 }
 
 class _FoodFlyerState extends State<FoodFlyer> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 600),
-  )
-    ..addStatusListener((s) {
-      if (s == AnimationStatus.completed) widget.onEnd();
-    })
-    ..forward();
+  static const _lift = 26.0;
+  static const _midpoint = 0.55;
+
+  late final AnimationController _progress =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 600))
+        ..addStatusListener((status) {
+          if (status == AnimationStatus.completed) widget.onLanded();
+        })
+        ..forward();
 
   @override
   void dispose() {
-    _c.dispose();
+    _progress.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final f = widget.flight;
-    final a = f.from, d = f.to;
-    final mid = Rect.fromLTWH(
-      (a.left + d.left) / 2,
-      (a.top + d.top) / 2 - (f.back ? 0 : 26),
-      (a.width + d.width) / 2,
-      (a.height + d.height) / 2,
-    );
+    final flight = widget.flight;
+    final from = flight.from;
+    final to = flight.to;
+    final mid = Rect.lerp(from, to, 0.5)!.translate(0, flight.returning ? 0 : -_lift);
+
     return AnimatedBuilder(
-      animation: _c,
+      animation: _progress,
       builder: (context, _) {
-        final p = Ease.out.transform(_c.value);
-        final rect = p < 0.55
-            ? Rect.lerp(a, mid, p / 0.55)!
-            : Rect.lerp(mid, d, (p - 0.55) / 0.45)!;
-        final fade = f.back ? 1 - Curves.easeInOut.transform(_c.value) : 1.0;
+        final t = Ease.out.transform(_progress.value);
+        final rect = t < _midpoint
+            ? Rect.lerp(from, mid, t / _midpoint)!
+            : Rect.lerp(mid, to, (t - _midpoint) / (1 - _midpoint))!;
+        final takeOffOpacity = flight.returning
+            ? 1 - Curves.easeInOut.transform(_progress.value)
+            : 1.0;
         return Positioned.fromRect(
           rect: rect,
           child: IgnorePointer(
             child: Stack(
               fit: StackFit.expand,
               children: [
-                StageStack(f.end),
-                Opacity(opacity: fade, child: StageStack(f.start)),
+                StageStack(flight.toLayers),
+                Opacity(opacity: takeOffOpacity, child: StageStack(flight.fromLayers)),
               ],
             ),
           ),
